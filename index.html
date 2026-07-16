@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>웸블리 승부차기 3D - 대기 단계 추가 패치</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Malgun Gothic', sans-serif; user-select: none; background: #111; }
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; color: white; display: flex; flex-direction: column; justify-content: space-between;
+            padding: 20px; box-sizing: border-box; z-index: 10;
+        }
+        .hud-box { background: rgba(0,0,0,0.85); padding: 15px 25px; border-radius: 12px; pointer-events: auto; }
+        
+        #lobby {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #0f172a; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 100; color: white;
+        }
+        .lobby-btn {
+            background: #00ecff; border: none; padding: 12px 30px; font-size: 18px;
+            font-weight: bold; border-radius: 8px; cursor: pointer; margin: 10px; transition: 0.2s;
+        }
+        .lobby-btn:hover { background: #00b5d8; transform: scale(1.05); }
+        .active-sel { border: 3px solid #fff; box-shadow: 0 0 15px #00ecff; }
+
+        #score-board { display: flex; justify-content: space-between; align-items: center; width: 550px; margin: 0 auto; text-align: center; }
+        .team-score { font-size: 24px; font-weight: bold; }
+        .team-mun { color: #DA291C; } 
+        .team-mci { color: #6CABDD; } 
+        #turn-indicator { font-size: 18px; color: #f5f6fa; margin-top: 5px; text-align: center; font-weight: bold; }
+        
+        #controls-panel { width: 360px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 14px; margin-bottom: 5px; color: #dcdde1; }
+        
+        input[type=range] { -webkit-appearance: none; width: 100%; background: #444; height: 6px; border-radius: 3px; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; background: #00ecff; width: 16px; height: 16px; border-radius: 50%; cursor: pointer; }
+        
+        .gauge-bg { width: 100%; height: 16px; background: #333; border-radius: 8px; overflow: hidden; border: 1px solid #555; }
+        #power-gauge { width: 0%; height: 100%; background: linear-gradient(90deg, #2ecc71, #f1c40f, #e74c3c); }
+        
+        #commentary-box {
+            position: absolute; top: 20%; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.85); padding: 10px 30px; border-radius: 30px;
+            font-size: 20px; font-weight: bold; color: #f1c40f; text-align: center;
+            border: 2px solid #f1c40f; display: none; box-shadow: 0 0 15px rgba(241, 196, 15, 0.4);
+        }
+
+        #center-prompt {
+            position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 28px; font-weight: bold; text-shadow: 2px 2px 4px rgba(0,0,0,0.9);
+            text-align: center; color: #fff;
+            display: flex; flex-direction: column; align-items: center; gap: 15px;
+        }
+
+        /* 골키퍼 준비 완료 전용 버튼 스타일 */
+        .ready-btn {
+            background: #ff4757; border: none; padding: 10px 25px; font-size: 18px;
+            color: #fff; font-weight: bold; border-radius: 8px; cursor: pointer;
+            box-shadow: 0 0 10px rgba(255, 71, 87, 0.5); pointer-events: auto;
+        }
+        .ready-btn:hover { background: #ff6b81; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="lobby">
+        <h1 style="font-size: 36px; margin-bottom: 30px; letter-spacing: 2px;">🏟️ WEMBLEY PENALTY SHOOTOUT</h1>
+        <div style="margin-bottom: 25px; text-align: center;">
+            <p style="font-size: 18px; color: #ccc;">플레이할 팀을 선택하세요</p>
+            <button class="lobby-btn active-sel" id="btn-mun" onclick="selectTeam('MUN')">맨체스터 유나이티드 (Red)</button>
+            <button class="lobby-btn" id="btn-mci" onclick="selectTeam('MCI')">맨체스터 시티 (Blue)</button>
+        </div>
+        <div style="margin-bottom: 35px; text-align: center;">
+            <p style="font-size: 18px; color: #ccc;">AI 난이도 선택</p>
+            <button class="lobby-btn active-sel" id="btn-easy" onclick="selectDiff('EASY')">쉬움</button>
+            <button class="lobby-btn" id="btn-norm" onclick="selectDiff('NORMAL')">중간</button>
+            <button class="lobby-btn" id="btn-hard" onclick="selectDiff('HARD')">어려움</button>
+        </div>
+        <button class="lobby-btn" style="background:#2ecc71; width:220px; height:55px; font-size:22px;" onclick="startGame()">경기 시작!</button>
+    </div>
+
+    <div id="ui-layer">
+        <div class="hud-box" id="score-board">
+            <div class="team-score team-mun">맨유<br><span id="mun-score">0</span></div>
+            <div>
+                <div style="font-size: 16px; color: #aaa;" id="round-title">WEMBLEY CUP</div>
+                <div id="turn-indicator">대기 중...</div>
+                <div style="font-size: 13px; color: #00ecff; margin-top:4px;" id="order-status">준비 완료</div>
+            </div>
+            <div class="team-score team-mci">맨시티<br><span id="mci-score">0</span></div>
+        </div>
+
+        <div id="commentary-box">대사 출력부</div>
+        <div id="center-prompt">대기 중...</div>
+
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; width: 100%;">
+            <div class="hud-box" id="controls-panel">
+                <div class="control-group">
+                    <label>🎯 슛 좌우 방향 조절 (←, → 키도 가능)</label>
+                    <input type="range" id="shoot-dir" min="-4.5" max="4.5" step="0.05" value="0">
+                </div>
+                <div class="control-group">
+                    <label>🚀 슛 높이 조절 (↑, ↓ 키도 가능)</label>
+                    <input type="range" id="shoot-height" min="0" max="3.5" step="0.05" value="1.2">
+                </div>
+                <div class="control-group">
+                    <label>⚡ 슛 파워: <span id="power-val">0</span>% (스페이스바 길게 홀드!)</label>
+                    <div class="gauge-bg"><div id="power-gauge"></div></div>
+                </div>
+            </div>
+
+            <div class="hud-box" style="width: 320px;">
+                <h4 style="margin: 0 0 8px 0; color: #f1c40f;">🧤 골키퍼 수비 조작</h4>
+                <div style="font-size: 13px; color: #dcdde1; line-height: 1.6;">
+                    • <b>A, D 키:</b> 키퍼 위치를 실시간 좌우 무빙<br>
+                    • <b>방향키 (← / ↓ / →):</b> 선방 다이빙 방향 선택<br>
+                    • <span style="color:#00ecff;">선방 영역: 가로 6m, 세로 2.22m 반구</span><br>
+                    • <span style="color:#ff4757; font-weight:bold;">🚨 주의: 방향/높이/파워 중 하나라도 삐끗하면 홈런 또는 아웃!</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let config = { playerTeam: "MUN", difficulty: "EASY" };
+
+        function selectTeam(team) {
+            config.playerTeam = team;
+            document.getElementById('btn-mun').classList.remove('active-sel');
+            document.getElementById('btn-mci').classList.remove('active-sel');
+            document.getElementById('btn-' + team.toLowerCase()).classList.add('active-sel');
+        }
+
+        function selectDiff(diff) {
+            config.difficulty = diff;
+            document.getElementById('btn-easy').classList.remove('active-sel');
+            document.getElementById('btn-norm').classList.remove('active-sel');
+            document.getElementById('btn-hard').classList.remove('active-sel');
+            if (diff === 'EASY') document.getElementById('btn-easy').classList.add('active-sel');
+            if (diff === 'NORMAL') document.getElementById('btn-norm').classList.add('active-sel');
+            if (diff === 'HARD') document.getElementById('btn-hard').classList.add('active-sel');
+        }
+
+        function startGame() {
+            document.getElementById('lobby').style.display = 'none';
+            initGameEngine();
+        }
+
+        let scene, camera, renderer;
+        let field, ball;
+        let kicker, keeper;
+        let saveZoneVisual;
+        let aimLine;
+
+        let gameState = {
+            round: 1,
+            score: { MUN: 0, MCI: 0 },
+            turn: "MUN",
+            isPlayerTurn: true,
+            phase: "AIMING", 
+            isSuddenDeath: false
+        };
+
+        let inputControls = { dir: 0, height: 1.2, power: 0 };
+        let physics = { ballVel: new THREE.Vector3(), keeperVel: new THREE.Vector3(), targetDivePos: null };
+        let keeperAction = { targetX: 0, chosenDive: "CENTER" };
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playCrowdSound(type) {
+            try {
+                const bufferSize = audioCtx.sampleRate * 1.5;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = (type === 'GOAL') ? 400 : 250;
+                filter.Q.value = 1.0;
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 1.2);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                noise.start();
+            } catch(e) {}
+        }
+
+        function showCommentary(text) {
+            const box = document.getElementById('commentary-box');
+            box.innerText = "🎙️ 해설: " + text;
+            box.style.display = 'block';
+            setTimeout(() => { box.style.display = 'none'; }, 3000);
+        }
+
+        function initGameEngine() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x34495e);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+            setCameraView("KICKER");
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            const ambient = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambient);
+            const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+            sun.position.set(10, 40, 10);
+            sun.castShadow = true;
+            scene.add(sun);
+
+            const pitchGeo = new THREE.PlaneGeometry(100, 100);
+            const pitchMat = new THREE.MeshStandardMaterial({ color: 0x27ae60, roughness: 0.9 });
+            field = new THREE.Mesh(pitchGeo, pitchMat);
+            field.rotation.x = -Math.PI / 2;
+            field.receiveShadow = true;
+            scene.add(field);
+
+            const standsGeo = new THREE.CylinderGeometry(50, 52, 10, 32, 1, true);
+            const standsMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, side: THREE.DoubleSide, roughness: 0.8 });
+            const stands = new THREE.Mesh(standsGeo, standsMat);
+            stands.position.set(0, 4.5, -5);
+            scene.add(stands);
+
+            const lineGeo = new THREE.PlaneGeometry(12, 0.15);
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const penaltyLine = new THREE.Mesh(lineGeo, lineMat);
+            penaltyLine.position.set(0, 0.01, -10);
+            penaltyLine.rotation.x = -Math.PI/2;
+            scene.add(penaltyLine);
+
+            const postM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+            const halfW = 7.32 / 2;
+            const h = 2.44;
+
+            const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, h, 16), postM); lp.position.set(-halfW, h/2, -10); scene.add(lp);
+            const rp = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, h, 16), postM); rp.position.set(halfW, h/2, -10); scene.add(rp);
+            const cb = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 7.32 + 0.16, 16), postM); cb.rotation.z = Math.PI/2; cb.position.set(0, h, -10); scene.add(cb);
+
+            kicker = buildHumanModel(config.playerTeam === "MUN" ? 0xDA291C : 0x6CABDD);
+            kicker.position.set(-1.0, 0, 5.5);
+            scene.add(kicker);
+
+            keeper = buildHumanModel(config.playerTeam === "MUN" ? 0x6CABDD : 0xDA291C);
+            keeper.position.set(0, 0, -9.6);
+            keeper.rotation.y = Math.PI;
+            scene.add(keeper);
+
+            const curve = new THREE.EllipseCurve(0, 0, 3.0, 2.22, 0, Math.PI, false, 0);
+            const points = curve.getPoints(50);
+            const saveZoneGeo = new THREE.BufferGeometry().setFromPoints(points);
+            saveZoneVisual = new THREE.LineLoop(saveZoneGeo, new THREE.LineBasicMaterial({ color: 0x00ecff, linewidth: 3 }));
+            saveZoneVisual.position.set(0, 0.05, -9.8);
+            scene.add(saveZoneVisual);
+
+            ball = new THREE.Mesh(new THREE.SphereGeometry(0.3, 32, 32), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
+            ball.position.set(0, 0.3, 4.5);
+            ball.castShadow = true;
+            scene.add(ball);
+
+            aimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0.3,4.5), new THREE.Vector3(0,1.2,-10)]), new THREE.LineBasicMaterial({ color: 0xff4757 }));
+            scene.add(aimLine);
+
+            setupControls();
+            nextTurn();
+            animate();
+        }
+
+        function setCameraView(viewType) {
+            if (viewType === "KICKER") {
+                camera.position.set(0, 3.2, 9.2);
+                camera.lookAt(0, 1.2, -10);
+            } else if (viewType === "KEEPER") {
+                camera.position.set(0, 2.8, -11.5);
+                camera.lookAt(0, 1.2, 5.0);
+            }
+        }
+
+        function buildHumanModel(colorHex) {
+            const group = new THREE.Group();
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xffdbac });
+            const jerseyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.6 });
+            const pantMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.25, 0.8, 16), jerseyMat);
+            torso.position.y = 1.1; torso.castShadow = true; group.add(torso);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 16), skinMat);
+            head.position.y = 1.6; group.add(head);
+
+            const rightLeg = new THREE.Group();
+            const legM = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.7, 12), pantMat);
+            legM.position.y = -0.35; rightLeg.add(legM);
+            rightLeg.position.set(0.15, 0.7, 0);
+            group.add(rightLeg);
+
+            const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.7, 12), pantMat);
+            leftLeg.position.set(-0.15, 0.35, 0);
+            group.add(leftLeg);
+
+            const la = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 12), skinMat);
+            la.position.set(-0.4, 1.1, 0); group.add(la);
+            const ra = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 12), skinMat);
+            ra.position.set(0.4, 1.1, 0); group.add(ra);
+
+            group.userData = { rightLeg: rightLeg };
+            return group;
+        }
+
+        function nextTurn() {
+            const playerIsAttacking = (config.playerTeam === gameState.turn);
+            gameState.isPlayerTurn = playerIsAttacking;
+
+            if (playerIsAttacking) {
+                setCameraView("KICKER");
+                document.getElementById('turn-indicator').innerText = "내 슛 차례! 조준 후 스페이스바를 누르세요.";
+                document.getElementById('center-prompt').innerHTML = `스페이스바를 꾹~ 누르고 있다가 떼어 발사!`;
+            } else {
+                setCameraView("KEEPER");
+                document.getElementById('turn-indicator').innerText = "상대 AI 슛 차례! A,D로 키퍼 위치를 조정해두세요.";
+                
+                // 🛑 [대기 상태] UI로 버튼과 안내 문구 노출 (버튼이나 스페이스바를 누를 때까지 대기)
+                document.getElementById('center-prompt').innerHTML = `
+                    <span>준비가 되면 시작 버튼을 누르거나 [스페이스바]를 누르세요!</span>
+                    <button class="ready-btn" onclick="startAiShootProcess()">🧤 수비 준비 완료</button>
+                `;
+                gameState.phase = "KEEPER_PREPARING"; // 대기용 Phase 정의
+            }
+
+            document.getElementById('order-status').innerText = `${gameState.round}번째 라운드`;
+            resetObjectStates();
+        }
+
+        // 유저가 수비 버튼을 눌렀을 때 실행되는 엔진 흐름
+        function startAiShootProcess() {
+            if (gameState.phase !== "KEEPER_PREPARING") return;
+            
+            document.getElementById('center-prompt').innerHTML = "AI가 도움닫기를 시작합니다! 타이밍에 맞춰 선방 선택!";
+            triggerAIShoot();
+        }
+
+        function resetObjectStates() {
+            ball.position.set(0, 0.3, 4.5);
+            physics.ballVel.set(0, 0, 0);
+            inputControls.power = 0;
+            document.getElementById('power-gauge').style.width = '0%';
+            
+            keeperAction.targetX = 0;
+            keeper.position.set(0, 0, -9.6);
+            keeper.rotation.z = 0;
+            kicker.position.set(-1.0, 0, 5.5);
+            kicker.userData.rightLeg.rotation.x = 0;
+            
+            // 유저 슛일 때는 바로 AIMING, 수비일 때는 준비 전용 상태 적용
+            if (gameState.isPlayerTurn) {
+                gameState.phase = "AIMING";
+            }
+        }
+
+        function triggerAIShoot() {
+            gameState.phase = "RUNNING";
+            
+            let pError = 0, dError = 0, hError = 0;
+            if (config.difficulty === "EASY") { pError = 20; dError = 1.5; hError = 0.8; }
+            if (config.difficulty === "NORMAL") { pError = 10; dError = 0.7; hError = 0.3; }
+            if (config.difficulty === "HARD") { pError = 2; dError = 0.1; hError = 0.05; }
+
+            const targetX = (Math.random() > 0.5 ? 2.8 : -2.8) + (Math.random() - 0.5) * dError;
+            const targetY = 1.4 + (Math.random() - 0.5) * hError;
+            const power = 70 + (Math.random() - 0.5) * pError;
+
+            animateKickerApproach(() => {
+                executeShoot(targetX, targetY, power);
+            });
+        }
+
+        function executeShoot(aimX, aimY, p) {
+            gameState.phase = "SHOT_FLIGHT";
+
+            let isMiss = false;
+            if (Math.abs(aimX) > 3.66) isMiss = true; 
+            if (aimY > 2.44 || aimY < 0.1) isMiss = true; 
+            if (p > 85 || p < 35) isMiss = true; 
+
+            let finalX = aimX;
+            let finalY = aimY;
+            if (isMiss) {
+                finalX = aimX * 1.4 + (Math.random() > 0.5 ? 1.5 : -1.5);
+                finalY = aimY * 1.4 + 1.0;
+            }
+
+            const velocityZ = -(p / 100) * 0.7 - 0.2;
+            const velocityX = (finalX - ball.position.x) * 0.05;
+            const velocityY = (finalY - ball.position.y) * 0.05 + 0.075;
+
+            physics.ballVel.set(velocityX, velocityY, velocityZ);
+
+            if (gameState.isPlayerTurn) {
+                const dives = ["LEFT", "RIGHT", "CENTER"];
+                keeperAction.chosenDive = dives[Math.floor(Math.random() * 3)];
+            }
+
+            let diveX = 0, diveY = 0;
+            if (keeperAction.chosenDive === "LEFT") { diveX = -1.8; diveY = 1.0; }
+            else if (keeperAction.chosenDive === "RIGHT") { diveX = 1.8; diveY = 1.0; }
+
+            physics.targetDivePos = new THREE.Vector3(keeperAction.targetX + diveX, diveY, -9.6);
+        }
+
+        function animateKickerApproach(callback) {
+            let count = 0;
+            function run() {
+                if (count < 12) {
+                    kicker.position.x += 0.08;
+                    kicker.position.z -= 0.08;
+                    kicker.userData.rightLeg.rotation.x = -Math.sin(count * 0.5) * 0.4;
+                    count++;
+                    requestAnimationFrame(run);
+                } else {
+                    kicker.userData.rightLeg.rotation.x = -Math.PI / 4; 
+                    setTimeout(() => {
+                        kicker.userData.rightLeg.rotation.x = Math.PI / 6;
+                        callback();
+                    }, 80);
+                }
+            }
+            run();
+        }
+
+        function evaluateResolution(isGoal) {
+            gameState.phase = "RESOLVED";
+            const team = gameState.turn;
+
+            if (isGoal) {
+                gameState.score[team]++;
+                document.getElementById(`${team.toLowerCase()}-score`).innerText = gameState.score[team];
+                playCrowdSound('GOAL');
+                if (ball.position.y > 1.8) {
+                    showCommentary("골키퍼가 방향을 읽었지만 슛이 엄청난 상단 궤적으로 망을 뚫습니다!");
+                } else {
+                    showCommentary("골인! 완벽하게 구석을 찌르는 그림 같은 슈팅!");
+                }
+            } else {
+                playCrowdSound('SAVE');
+                if (ball.position.x > 3.66 || ball.position.x < -3.66 || ball.position.y > 2.44) {
+                    showCommentary("아쉽게도 볼이 허공을 갈라 골대 밖으로 날아갑니다!");
+                } else {
+                    showCommentary("엄청난 반사 신경으로 골키퍼가 세이브 해냅니다!");
+                }
+            }
+
+            setTimeout(() => {
+                checkMatchStatus();
+            }, 3000);
+        }
+
+        function checkMatchStatus() {
+            if (gameState.turn === "MUN") {
+                gameState.turn = "MCI";
+            } else {
+                gameState.turn = "MUN";
+                gameState.round++;
+            }
+
+            const mScore = gameState.score.MUN;
+            const cScore = gameState.score.MCI;
+            const r = gameState.round;
+
+            if (r > 5) {
+                if (mScore !== cScore) {
+                    showCommentary(`매치 종료! 우승팀: ${mScore > cScore ? '맨유' : '맨시티'}!`);
+                    setTimeout(() => { location.reload(); }, 4000);
+                    return;
+                } else {
+                    gameState.isSuddenDeath = true;
+                    document.getElementById('round-title').innerText = "⚠️ 데스매치 (서든데스)";
+                    document.getElementById('round-title').style.color = "#ff4757";
+                    showCommentary("승부를 가릴 수 없는 동점! 이제는 못 넣으면 즉시 끝납니다!");
+                }
+            }
+
+            nextTurn();
+        }
+
+        const activeKeys = {};
+        window.addEventListener('keydown', (e) => {
+            activeKeys[e.code] = true;
+            
+            // 수비 대기 상태일 때 스페이스바를 누르면 수비 수락 시작
+            if (e.code === 'Space' && gameState.phase === "KEEPER_PREPARING") {
+                startAiShootProcess();
+                return;
+            }
+
+            if (gameState.phase === "AIMING" || gameState.phase === "CHARGING" || gameState.phase === "KEEPER_PREPARING") {
+                if (!gameState.isPlayerTurn) {
+                    if (e.code === 'KeyA') keeperAction.targetX = Math.max(-3.0, keeperAction.targetX - 0.25);
+                    if (e.code === 'KeyD') keeperAction.targetX = Math.min(3.0, keeperAction.targetX + 0.25);
+                }
+                if (e.code === 'ArrowLeft') keeperAction.chosenDive = "LEFT";
+                if (e.code === 'ArrowRight') keeperAction.chosenDive = "RIGHT";
+                if (e.code === 'ArrowDown') keeperAction.chosenDive = "CENTER";
+            }
+
+            if (e.code === 'Space' && gameState.phase === "AIMING" && gameState.isPlayerTurn) {
+                gameState.phase = "CHARGING";
+                inputControls.power = 0;
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            activeKeys[e.code] = false;
+            
+            if (e.code === 'Space' && gameState.phase === "CHARGING" && gameState.isPlayerTurn) {
+                gameState.phase = "RUNNING";
+                animateKickerApproach(() => {
+                    executeShoot(inputControls.dir, inputControls.height, inputControls.power);
+                });
+            }
+        });
+
+        function setupControls() {
+            const dirSlider = document.getElementById('shoot-dir');
+            const heightSlider = document.getElementById('shoot-height');
+            dirSlider.addEventListener('input', (e) => { inputControls.dir = parseFloat(e.target.value); });
+            heightSlider.addEventListener('input', (e) => { inputControls.height = parseFloat(e.target.value); });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (gameState.phase === "AIMING" && gameState.isPlayerTurn) {
+                if (activeKeys['ArrowLeft']) inputControls.dir = Math.max(-4.5, inputControls.dir - 0.05);
+                if (activeKeys['ArrowRight']) inputControls.dir = Math.min(4.5, inputControls.dir + 0.05);
+                if (activeKeys['ArrowUp']) inputControls.height = Math.min(3.5, inputControls.height + 0.05);
+                if (activeKeys['ArrowDown']) inputControls.height = Math.max(0, inputControls.height - 0.05);
+
+                document.getElementById('shoot-dir').value = inputControls.dir;
+                document.getElementById('shoot-height').value = inputControls.height;
+            }
+
+            if (gameState.phase === "AIMING" && gameState.isPlayerTurn) {
+                aimLine.visible = true;
+                const pos = aimLine.geometry.attributes.position;
+                pos.setX(1, inputControls.dir);
+                pos.setY(1, inputControls.height);
+                pos.needsUpdate = true;
+            } else {
+                aimLine.visible = false;
+            }
+
+            if (gameState.phase === "CHARGING") {
+                inputControls.power = (inputControls.power + 2.5) % 100;
+                document.getElementById('power-gauge').style.width = inputControls.power + '%';
+                document.getElementById('power-val').innerText = Math.floor(inputControls.power);
+            }
+
+            // 대기 시점부터 도움닫기 시점까지 실시간 수비수 위치 이동 반영
+            if (gameState.phase === "AIMING" || gameState.phase === "CHARGING" || gameState.phase === "RUNNING" || gameState.phase === "KEEPER_PREPARING") {
+                keeper.position.x = THREE.MathUtils.lerp(keeper.position.x, keeperAction.targetX, 0.1);
+                saveZoneVisual.position.x = keeper.position.x;
+            }
+
+            if (gameState.phase === "SHOT_FLIGHT") {
+                const prevZ = ball.position.z;
+                
+                ball.position.add(physics.ballVel);
+                physics.ballVel.y -= 0.0075; 
+
+                if (physics.targetDivePos) {
+                    keeper.position.lerp(physics.targetDivePos, 0.08);
+                    if (keeperAction.chosenDive === "LEFT") keeper.rotation.z = THREE.MathUtils.lerp(keeper.rotation.z, Math.PI/3.5, 0.1);
+                    if (keeperAction.chosenDive === "RIGHT") keeper.rotation.z = THREE.MathUtils.lerp(keeper.rotation.z, -Math.PI/3.5, 0.1);
+                }
+
+                if (ball.position.y < 0.3) {
+                    ball.position.y = 0.3;
+                    physics.ballVel.y = -physics.ballVel.y * 0.35;
+                }
+
+                if (prevZ > -10 && ball.position.z <= -10) {
+                    const localBallX = ball.position.x - keeper.position.x;
+                    const localBallY = ball.position.y;
+                    const semiMajor = 3.0; 
+                    const semiMinor = 2.22; 
+                    const ellipseFormula = (localBallX * localBallX) / (semiMajor * semiMajor) + (localBallY * localBallY) / (semiMinor * semiMinor);
+
+                    if (ellipseFormula <= 1.0) {
+                        physics.ballVel.set((Math.random() - 0.5) * 0.3, 0.2, 0.4);
+                        evaluateResolution(false);
+                    } else {
+                        const inGoalX = (ball.position.x >= -3.66 && ball.position.x <= 3.66);
+                        const inGoalY = (ball.position.y >= 0.1 && ball.position.y <= 2.44);
+
+                        if (inGoalX && inGoalY) {
+                            evaluateResolution(true);
+                        } else {
+                            evaluateResolution(false);
+                        }
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
